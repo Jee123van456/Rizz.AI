@@ -1,0 +1,7 @@
+Rizz.ai Alembic migrations
+
+The initial revision `efa340ece52d` creates the existing 15-table business schema. Revision `20261120_01` adds authentication/session records, permission grants, document-processing jobs, and query indexes. The complete chain contains 20 tables.
+
+Inspect the configured database revision with `uv run alembic current`. Render SQL without a database connection using `uv run alembic upgrade head --sql`. Apply only after verifying the target connection and backup state with `uv run alembic upgrade head`.
+
+Never edit a migration that may already be applied. Add a new revision for later schema changes. Downgrades are provided for the current extension but have not been tested against a live PostgreSQL database. The initial migration was preserved unchanged in this implementation.
