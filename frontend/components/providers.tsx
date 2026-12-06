@@ -11,6 +11,7 @@ type AuthContextValue = {
   ready: boolean;
   error: string | null;
   login: (data: { organization_code: string; email: string; password: string }) => Promise<void>;
+  register: (data: { organization_name: string; organization_code: string; full_name: string; email: string; password: string }) => Promise<void>;
   logout: (all?: boolean) => Promise<void>;
   api: <T>(path: string, init?: RequestInit) => Promise<T>;
 };
@@ -82,6 +83,29 @@ export function Providers({ children }: { children: React.ReactNode }) {
     setReady(true);
   }, [acceptSession]);
 
+  const register = useCallback(async (data: { organization_name: string; organization_code: string; full_name: string; email: string; password: string }) => {
+    setError(null);
+    let response: Response;
+    try {
+      response = await fetch(`${API_URL}/api/auth/register`, {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
+      });
+    } catch {
+      const message = "Could not reach the account service. Check that the API is running and try again.";
+      setError(message);
+      throw new Error(message);
+    }
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      const detail = body.detail;
+      const message = typeof detail === "string" ? detail : "Unable to create your account. Check the details and try again.";
+      setError(message);
+      throw new Error(message);
+    }
+    acceptSession(await response.json());
+    setReady(true);
+  }, [acceptSession]);
+
   const logout = useCallback(async (all = false) => {
     try {
       await fetch(`${API_URL}/api/auth/${all ? "logout-all" : "logout"}`, {
@@ -116,7 +140,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     return response.json();
   }, [accessToken, refresh]);
 
-  const value = useMemo(() => ({ accessToken, user, ready, error, login, logout, api }), [accessToken, user, ready, error, login, logout, api]);
+  const value = useMemo(() => ({ accessToken, user, ready, error, login, register, logout, api }), [accessToken, user, ready, error, login, register, logout, api]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

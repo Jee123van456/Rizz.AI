@@ -10,6 +10,29 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
 
 
+class RegisterRequest(BaseModel):
+    organization_name: str = Field(min_length=2, max_length=200)
+    organization_code: str = Field(min_length=2, max_length=50, pattern=r"^[A-Za-z0-9_-]+$")
+    full_name: str = Field(min_length=2, max_length=150)
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=12, max_length=1024)
+
+    @field_validator("organization_name", "organization_code", "full_name")
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("organization_code")
+    @classmethod
+    def normalize_code(cls, value: str) -> str:
+        return value.strip().upper()
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        return value.strip().lower()
+
+
 class UserView(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

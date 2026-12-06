@@ -22,13 +22,14 @@ from fastapi import (
 )
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.dependencies import get_db
 from app.models import AuditLog, Organization, Role, User, UserRole
-from app.models.security import LoginAttempt, UserSession
-from app.schemas import LoginRequest, LoginResponse, UserView
+from app.models.security import LoginAttempt, Permission, RolePermission, UserSession
+from app.schemas import LoginRequest, LoginResponse, RegisterRequest, UserView
 
 router = APIRouter(prefix="/api/auth", tags=["authentication"])
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
@@ -136,6 +137,62 @@ def login(payload: LoginRequest, response: Response, request: Request, db: Sessi
     db.add(session_record)
     _audit(db, user.organization_id, user.id, "auth.login", "user", user.id)
     db.commit()
+    access, ttl = _new_access_token(user, session_record.id)
+    _set_refresh_cookies(response, refresh, csrf, refresh_expiry)
+    return LoginResponse(
+        access_token=access,
+        expires_in=ttl,
+        csrf_token=csrf,
+        user=UserView.model_validate(user),
+    )
+
+
+@router.post("/register", response_model=LoginResponse, status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterRequest, response: Response, db: Session = Depends(get_db)):
+    """Create a new organization and its first administrator account."""
+    if db.scalar(select(Organization.id).where(Organization.code == payload.organization_code)):
+        raise HTTPException(status_code=409, detail="That organization code is already in use")
+
+    now = datetime.now(UTC)
+    organization = Organization(name=payload.organization_name, code=payload.organization_code)
+    db.add(organization)
+    db.flush()
+    role = Role(
+        organization_id=organization.id,
+        name="Organization Administrator",
+        description="Full organization administration",
+    )
+    user = User(
+        organization_id=organization.id,
+        full_name=payload.full_name,
+        email=payload.email,
+        password_hash=password_hasher.hash(payload.password),
+        is_active=True,
+    )
+    db.add_all([role, user])
+    db.flush()
+    db.add(UserRole(organization_id=organization.id, user_id=user.id, role_id=role.id))
+    for permission in db.scalars(select(Permission)).all():
+        db.add(RolePermission(organization_id=organization.id, role_id=role.id, permission_name=permission.name))
+
+    refresh = secrets.token_urlsafe(48)
+    csrf = secrets.token_urlsafe(32)
+    refresh_expiry = now + timedelta(days=settings.REFRESH_TOKEN_DAYS)
+    session_record = UserSession(
+        organization_id=organization.id,
+        user_id=user.id,
+        refresh_token_hash=_hash_token(refresh),
+        family_id=uuid.uuid4(),
+        expires_at=refresh_expiry,
+    )
+    db.add(session_record)
+    _audit(db, organization.id, user.id, "organization.registered", "organization", organization.id)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="That organization code is already in use")
+
     access, ttl = _new_access_token(user, session_record.id)
     _set_refresh_cookies(response, refresh, csrf, refresh_expiry)
     return LoginResponse(
